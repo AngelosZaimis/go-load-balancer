@@ -1,0 +1,42 @@
+# golangci-lint configuration (v2 format).
+# Run locally with `make lint`; CI runs the same command.
+version: "2"
+
+linters:
+  # The standard set: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+
+  # Extra linters, chosen because they catch real bugs in network code.
+  enable:
+    - bodyclose    # HTTP response bodies that are never closed leak connections.
+    - contextcheck # Functions that drop the caller's context instead of passing it on.
+    - errorlint    # Errors compared with == or wrapped without %w break errors.Is / errors.As.
+    - gosec        # Security problems: missing timeouts, weak randomness, unsafe file paths.
+    - noctx        # HTTP requests created without a context cannot be cancelled.
+    - revive       # Style and naming conventions (the successor of golint).
+
+  settings:
+    errcheck:
+      # Unchecked type assertions panic at runtime; require the two-value form.
+      check-type-assertions: true
+
+  exclusions:
+    rules:
+      # Tests may use fixed values and simple HTTP calls that gosec would flag.
+      - path: _test\.go
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      # Group this module's own imports separately from third-party ones.
+      local-prefixes:
+        - github.com/AngelosZaimis/go-load-balancer
+
+issues:
+  # Show every issue on a line, not only the first, so each problem is visible.
+  uniq-by-line: false

@@ -33,7 +33,8 @@ The author is learning. Every change should teach something.
 - **Authorship:** the author is the only contributor. Do not add `Co-Authored-By`
   trailers or "Generated with Claude Code" lines to commits or PRs.
 - Never force-push or rewrite published history without asking first.
-- Before opening a PR: `go vet ./...` and `go test -race ./...` must pass.
+- Before opening a PR: `make check` must pass (vet, lint, race tests, vulnerability scan, tidy check).
+  CI runs the same targets and must be green before merging.
 
 ## Claude Code setup
 
