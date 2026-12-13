@@ -334,4 +334,110 @@ Significant decisions are recorded as ADRs in [`docs/adr/`](adr/):
 
 ## 7. Milestones
 
-_To be written._
+The build order follows three rules:
+
+1. **Walking skeleton first.** The first milestones produce a balancer that runs
+   end to end, however simple. Every later milestone adds to something that works.
+2. **Every milestone is shippable.** It ends with passing CI, a demo you can run,
+   and the requirements it covers checked by tests.
+3. **See it before you harden it.** Observability comes before resilience, so
+   retries and circuit breakers can be watched working, not just assumed.
+
+Each milestone is split into several small pull requests.
+
+### M0 — Foundations
+
+- **Delivers:** Go toolchain version, `Makefile` (build, test, lint), golangci-lint
+  configuration, GitHub Actions CI running vet, lint and `go test -race` on every PR.
+- **Covers:** NFR-6, NFR-9 (CI part)
+- **Learn:** CI as a quality gate, static analysis, the race detector.
+- **Done when:** a PR shows green CI checks, and CI is required by branch protection.
+
+### M1 — Walking skeleton
+
+- **Delivers:** `cmd/balancer` with `main`/`run`, proxy and admin servers,
+  `/healthz`, graceful shutdown.
+- **Covers:** FR-12 (partly), FR-14, NFR-4
+- **Learn:** process lifecycle, signals, `context` cancellation, server timeouts.
+- **Done when:** both servers start, `/healthz` answers, and a test proves an
+  in-flight request completes during shutdown.
+
+### M2 — Configuration
+
+- **Delivers:** `internal/config`: YAML loading, `BALANCER_*` overrides, validation.
+- **Covers:** FR-15 ([ADR-0004](adr/0004-config-yaml-own-env-layer.md))
+- **Learn:** fail fast, table-driven tests, fuzzing the parser.
+- **Done when:** every invalid case in FR-15 has a test that fails startup with a clear message.
+
+### M3 — Single-backend proxy
+
+- **Delivers:** `internal/proxy` forwarding to one backend over `http.Transport`,
+  hop-by-hop header handling, `X-Forwarded-*`, per-attempt timeout, cancellation.
+- **Covers:** FR-1, FR-2, FR-9 ([ADR-0001](adr/0001-own-proxy-handler.md))
+- **Learn:** `net/http` internals, connection pooling and keep-alive, streaming responses.
+- **Done when:** behaviour matches `httputil.ReverseProxy` on a shared set of test cases.
+
+### M4 — Pool and round robin
+
+- **Delivers:** `internal/backend`, `internal/pool` with the usable snapshot,
+  `Strategy` interface, round robin, `503` when no backend is usable.
+- **Covers:** FR-4 (round robin), FR-5, FR-8 ([ADR-0002](adr/0002-shared-state-snapshot.md))
+- **Learn:** `atomic.Pointer`, copy-on-write, the memory model, benchmarking with `b.RunParallel`.
+- **Done when:** the snapshot vs. RWMutex vs. channel-owner benchmark is run and
+  its results recorded, confirming or superseding ADR-0002.
+
+### M5 — Active health checks and readiness
+
+- **Delivers:** `internal/health` (probe, thresholds), `/readyz`.
+- **Covers:** FR-6, FR-13, NFR-3, NFR-5
+- **Learn:** tickers, background workers, goroutine-leak testing, fake clocks for deterministic tests.
+- **Done when:** a stopped backend stops receiving traffic within 3 intervals,
+  and a test proves no goroutines are left after shutdown.
+
+### M6 — Observability
+
+- **Delivers:** middleware chain (recover, request ID, access log, metrics),
+  `/metrics`, `/debug/pprof` behind a flag; ADR choosing the metrics library.
+- **Covers:** FR-3, FR-12, FR-16 ([ADR-0003](adr/0003-middleware-chain.md))
+- **Learn:** the golden signals, wrapping `http.ResponseWriter` safely, allocation cost of instrumentation.
+- **Done when:** every request produces one access-log line and updates request,
+  error and latency metrics.
+
+### M7 — More strategies
+
+- **Delivers:** weighted round robin, least connections, consistent hashing.
+- **Covers:** FR-4 (complete)
+- **Learn:** smooth weighted round robin, atomic counters, hash rings and virtual nodes.
+- **Done when:** each strategy has distribution tests and benchmarks; a demo shows
+  traffic shifting when weights change.
+
+### M8 — Resilience
+
+- **Delivers:** `internal/breaker`, retries on another backend, `internal/retry` budget.
+- **Covers:** FR-7, FR-10, FR-11
+- **Learn:** state machines, idempotency, retry storms, testing failure with fault-injecting backends.
+- **Done when:** with one backend failing, clients see no errors for idempotent
+  requests, the breaker opens and recovers, and retries never exceed the budget.
+
+### M9 — Demo environment
+
+- **Delivers:** Dockerfile, a test backend with configurable latency and errors,
+  Docker Compose with Prometheus and Grafana, a scripted demo.
+- **Covers:** NFR-9
+- **Learn:** multi-stage builds, static binaries, container health probes, dashboards.
+- **Done when:** `make demo` starts everything with one command and the dashboard
+  shows traffic, a backend failure, the breaker opening, and recovery.
+
+### M10 — Performance lab
+
+- **Delivers:** load-test tool, profiles (CPU, memory, mutex, block), execution traces,
+  a performance report; ADRs for any optimisation made.
+- **Covers:** NFR-1, NFR-2, NFR-7
+- **Learn:** tail latency, `pprof`, `go tool trace`, escape analysis, the scheduler and GC under load.
+- **Done when:** NFR-1, NFR-2 and NFR-7 are measured, the results and hardware
+  are documented, and each optimisation is backed by before/after numbers.
+
+### After M10
+
+A final pass on the README for readers of the portfolio: what the project shows,
+how to run the demo, and links to the design, ADRs and performance report.
