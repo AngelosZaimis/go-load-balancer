@@ -1,4 +1,4 @@
-// Command balancer is an HTTP load balancer. See docs/design.md.
+// Command balancer is an HTTP load balancer.
 package main
 
 import (
@@ -13,9 +13,6 @@ func main() {
 	}
 }
 
-// run is the real entry point. It returns an error instead of exiting, so that
-// deferred cleanup always runs and the startup logic can be tested.
-// It does nothing yet; milestone M1 starts the proxy and admin servers here.
 func run() error {
 	return nil
 }

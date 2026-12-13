@@ -1,8 +1,3 @@
-# Developer commands. CI runs these same targets, so local and CI checks match.
-# Run `make help` to list them.
-
-# Tool versions are pinned here, in one place. `go run tool@version` downloads
-# the exact version on first use and caches it, so nothing needs installing.
 GOLANGCI_LINT_VERSION := v2.16.0
 GOVULNCHECK_VERSION   := v1.11.0
 
@@ -20,11 +15,11 @@ build: ## Build the balancer binary into bin/
 	go build -o bin/balancer ./cmd/balancer
 
 .PHONY: test
-test: ## Run all tests with the race detector
+test: ## Run tests with the race detector
 	go test -race ./...
 
 .PHONY: cover
-cover: ## Run tests with coverage and print the total
+cover: ## Run tests with coverage
 	go test -race -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out | tail -n 1
 
@@ -37,11 +32,11 @@ lint: ## Run golangci-lint
 	$(GOLANGCI_LINT) run
 
 .PHONY: fmt
-fmt: ## Format code with gofmt and goimports
+fmt: ## Format code
 	$(GOLANGCI_LINT) fmt
 
 .PHONY: vuln
-vuln: ## Scan for known vulnerabilities in code paths we actually call
+vuln: ## Scan for known vulnerabilities
 	$(GOVULNCHECK) ./...
 
 .PHONY: tidy-check
@@ -49,4 +44,4 @@ tidy-check: ## Fail if go.mod or go.sum are not tidy
 	go mod tidy -diff
 
 .PHONY: check
-check: vet lint test vuln tidy-check ## Run every check CI runs (do this before opening a PR)
+check: vet lint test vuln tidy-check ## Run all checks (same as CI)
