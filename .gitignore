@@ -15,3 +15,6 @@ coverage.html
 .idea/
 .vscode/
 .DS_Store
+
+# Personal Claude Code settings (not shared)
+.claude/settings.local.json
