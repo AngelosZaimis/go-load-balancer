@@ -1,0 +1,17 @@
+# Binaries
+/bin/
+*.exe
+*.test
+
+# Test and coverage output
+*.out
+coverage.html
+
+# Local config and secrets
+.env
+*.local.yaml
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
