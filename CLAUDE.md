@@ -35,6 +35,13 @@ The author is learning. Every change should teach something.
 - Never force-push or rewrite published history without asking first.
 - Before opening a PR: `go vet ./...` and `go test -race ./...` must pass.
 
+## Claude Code setup
+
+- **Hook** `.claude/hooks/protect-main.sh` blocks `git commit` on `main` and any `git push` to `main`.
+  GitHub branch protection enforces the same rule on the server.
+- **Subagent** `go-reviewer` (`.claude/agents/go-reviewer.md`) reviews a PR or branch on request.
+  It is read-only and reports findings in the terminal; nothing is posted automatically.
+
 ## Code conventions
 
 - Standard Go layout: programs in `cmd/<name>/`, private packages in `internal/`.
