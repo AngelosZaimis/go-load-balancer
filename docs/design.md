@@ -174,11 +174,163 @@ the results recorded in an ADR. The hardware used is always documented.
 
 ## 5. Architecture
 
-_To be written._
+### 5.1 Overview
+
+The balancer runs two HTTP servers in one process (FR-12):
+
+- the **proxy server** (`:8080`) forwards every request to a backend;
+- the **admin server** (`:9090`) serves `/healthz`, `/readyz`, `/metrics` and `/debug/pprof`.
+
+```mermaid
+flowchart LR
+    client([Client]) --> mw
+
+    subgraph proxyserver["Proxy server :8080"]
+        mw["Middleware chain<br/>recover · request ID · access log · metrics"] --> proxy["Proxy handler<br/>select · forward · retry"]
+    end
+
+    proxy --> strategy["Strategy<br/>round robin · weighted ·<br/>least conn · consistent hash"]
+    proxy --> pool["Pool<br/>usable snapshot"]
+    proxy --> breaker["Circuit breakers<br/>one per backend"]
+    proxy -->|HTTP| backends[(Backends)]
+
+    health["Health checker<br/>one goroutine per backend"] -->|probe| backends
+    health -->|state change| pool
+    breaker -->|state change| pool
+
+    ops([Operator / Prometheus]) --> admin["Admin server :9090<br/>healthz · readyz · metrics · pprof"]
+    admin --> pool
+```
+
+### 5.2 Packages
+
+Each package has one job. Dependencies point one way, towards `backend`,
+which depends on nothing else in the project, so there are no import cycles.
+
+| Package | Responsibility | Requirements |
+|---|---|---|
+| `cmd/balancer` | `main` and `run`: load config, wire components, start and stop servers | FR-14 |
+| `internal/config` | Load YAML (yaml.v3), apply environment overrides, validate | FR-15 |
+| `internal/backend` | One backend: URL, weight, health state, active-connection counter (atomic) | FR-5 |
+| `internal/pool` | All backends, plus the **usable snapshot** read on every request | FR-5, FR-8 |
+| `internal/strategy` | Balancing strategies behind one small interface | FR-4 |
+| `internal/health` | Active health checks: probe, thresholds, report state changes | FR-6, NFR-3 |
+| `internal/breaker` | Circuit breaker per backend: closed → open → half-open | FR-7 |
+| `internal/proxy` | The proxy handler: pick, forward over `http.Transport`, retry | FR-1, FR-2, FR-9, FR-10 |
+| `internal/retry` | Retry budget shared by all requests | FR-11 |
+| `internal/middleware` | Request ID, access log, metrics, panic recovery | FR-3, FR-16 |
+| `internal/admin` | Admin server routes, readiness logic | FR-12, FR-13 |
+| `internal/metrics` | Metric definitions and registry (library chosen in an ADR when built) | FR-12 |
+
+### 5.3 Core interfaces
+
+Interfaces are small and defined by the package that **uses** them (the Go way),
+so each part can be tested with a fake.
+
+```go
+// internal/strategy — chooses one backend from the candidates it is given.
+// It does not know about health: the pool has already filtered the list.
+type Strategy interface {
+    Pick(r *http.Request, candidates []*backend.Backend) (*backend.Backend, error)
+}
+
+// internal/proxy — what the proxy needs from the pool.
+type BackendSource interface {
+    Usable() []*backend.Backend // lock-free read of the current snapshot
+}
+
+// internal/proxy — what the proxy needs from a circuit breaker.
+type Breaker interface {
+    Allow() bool          // may a request go to this backend now?
+    Record(success bool)  // report the outcome of an attempt
+}
+```
+
+### 5.4 Shared state: snapshot and atomic swap
+
+Backend health is read on every request but changes rarely, so the pool uses
+**copy-on-write** ([ADR-0002](adr/0002-shared-state-snapshot.md)):
+
+- The pool holds the list of usable backends behind an `atomic.Pointer`.
+  Requests call `Usable()`, which is one atomic load: no lock, no waiting.
+- When a backend's health or breaker state changes, the pool builds a
+  **new** list and swaps it in. The old list is never modified, so a request
+  still holding it stays safe. Writers are rare and are serialized by a mutex,
+  which readers never touch.
+- Values that change on **every** request (active connections for least
+  connections) are not in the snapshot: each backend keeps its own atomic counter.
+
+### 5.5 Request flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant M as Middleware
+    participant P as Proxy handler
+    participant S as Strategy
+    participant B as Backend
+
+    C->>M: HTTP request
+    M->>M: recover, set X-Request-ID, start timer
+    M->>P: request
+    loop until success, or attempts / retry budget exhausted
+        P->>P: candidates = pool.Usable() minus backends already tried
+        P->>S: Pick(request, candidates)
+        S-->>P: backend
+        P->>P: breaker.Allow()? acquire connection counter
+        P->>B: Transport.RoundTrip (per-attempt timeout)
+        B-->>P: response or error
+        P->>P: breaker.Record(result), release counter
+    end
+    P-->>M: response (or 502 / 503 JSON error)
+    M->>M: write access log, record metrics
+    M-->>C: response
+```
+
+Rules for the proxy handler:
+
+- **No usable backend:** answer `503` immediately (FR-8).
+- **Retry only when safe:** the method is idempotent (FR-10), the retry budget
+  allows it (FR-11), and **no part of the response has been sent to the client yet**.
+  Once bytes are written, a retry would corrupt the response.
+- **Request bodies:** to retry, the body must be read again. Bodies of
+  retry-eligible requests are buffered up to 1 MiB; larger requests are sent
+  once without retry.
+- **Cancellation:** every attempt uses the client's request `context` plus a
+  per-attempt timeout, so a client that disconnects cancels the backend call (FR-9).
+
+### 5.6 Concurrency model
+
+| Goroutine | Started by | Stops when |
+|---|---|---|
+| One per incoming connection | `net/http` | the connection closes |
+| One health checker per backend | `run` | the root context is cancelled |
+| Proxy server and admin server | `run` | `Shutdown` is called |
+| Signal handling | `signal.NotifyContext` | process exit |
+
+Every long-lived goroutine receives the root `context` and returns when it is
+cancelled. This is how NFR-5 (no goroutine leaks) is met and tested.
+
+### 5.7 Shutdown sequence
+
+On `SIGTERM`/`SIGINT` (FR-14, NFR-4):
+
+1. Mark the balancer as draining, so `/readyz` returns `503` and load
+   balancers in front of us stop sending new traffic.
+2. `Shutdown` the proxy server: stop accepting connections and wait for
+   in-flight requests, up to the drain timeout.
+3. Cancel the root context: health checkers stop.
+4. `Shutdown` the admin server last, so metrics stay visible during the drain.
 
 ## 6. Key decisions
 
-_Recorded as ADRs in `docs/adr/`._
+Significant decisions are recorded as ADRs in [`docs/adr/`](adr/):
+
+- [ADR-0001](adr/0001-own-proxy-handler.md) — Own proxy handler on `http.Transport`
+- [ADR-0002](adr/0002-shared-state-snapshot.md) — Shared backend state as an immutable snapshot with atomic swap
+- [ADR-0003](adr/0003-middleware-chain.md) — Cross-cutting concerns as a middleware chain
+- [ADR-0004](adr/0004-config-yaml-own-env-layer.md) — Configuration with yaml.v3 and our own env layer
 
 ## 7. Milestones
 
