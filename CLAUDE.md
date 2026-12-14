@@ -53,10 +53,11 @@ The author is learning. Every change should teach something.
 - `main()` stays tiny and calls `run() error`; only `main` calls `os.Exit`.
 - Tests use the standard `testing` package, table-driven where it fits.
 - Record significant decisions as ADRs in `docs/adr/` (context, decision, consequences).
-- Comments follow Go conventions: a doc comment on the package and on exported
-  identifiers, and otherwise only where the code is not obvious, explaining *why*.
-  Keep them short and natural, and never comment what the code already says.
-  The same applies to config files, Makefiles and workflows.
+- Few comments. Clear names come first. Write a comment only where the code cannot
+  say *why* on its own (a trade-off, a non-obvious rule, a link to a requirement).
+  Doc comments on exported names are optional, since every package is `internal/`.
+  Never comment what the code already says. The same applies to config files,
+  Makefiles and workflows.
 
 ## Engineering principles
 
