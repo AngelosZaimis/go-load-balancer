@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Accepted |
 | **Author** | Angelos Zaimis |
 | **Last updated** | 2026-12-13 |
 

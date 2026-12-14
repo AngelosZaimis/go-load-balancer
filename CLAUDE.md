@@ -33,7 +33,8 @@ The author is learning. Every change should teach something.
 - **Authorship:** the author is the only contributor. Do not add `Co-Authored-By`
   trailers or "Generated with Claude Code" lines to commits or PRs.
 - Never force-push or rewrite published history without asking first.
-- Before opening a PR: `go vet ./...` and `go test -race ./...` must pass.
+- Before opening a PR: `make check` must pass (vet, lint, race tests, vulnerability scan, tidy check).
+  CI runs the same targets and must be green before merging.
 
 ## Claude Code setup
 
@@ -48,4 +49,7 @@ The author is learning. Every change should teach something.
 - `main()` stays tiny and calls `run() error`; only `main` calls `os.Exit`.
 - Tests use the standard `testing` package, table-driven where it fits.
 - Record significant decisions as ADRs in `docs/adr/` (context, decision, consequences).
-- Comments explain *why*, not *what*.
+- Comments follow Go conventions: a doc comment on the package and on exported
+  identifiers, and otherwise only where the code is not obvious, explaining *why*.
+  Keep them short and natural, and never comment what the code already says.
+  The same applies to config files, Makefiles and workflows.
