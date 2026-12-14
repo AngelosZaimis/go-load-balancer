@@ -20,6 +20,10 @@ The author is learning. Every change should teach something.
 - After writing code, explain what each part does and **why** it was done that way.
 - When there is a trade-off, give a recommendation and the reason, not a long list of options.
 - Prefer measuring over claiming: back performance statements with a benchmark or profile.
+- The author writes some of the code to learn the syntax. For small, self-contained parts
+  (handlers, small structs, table-driven tests), create the stub and a failing test, then
+  show the code to type with a line-by-line explanation. Claude writes the tricky parts
+  (concurrency, shutdown) the first time; the author writes similar ones later.
 
 ## Workflow
 
@@ -53,3 +57,22 @@ The author is learning. Every change should teach something.
   identifiers, and otherwise only where the code is not obvious, explaining *why*.
   Keep them short and natural, and never comment what the code already says.
   The same applies to config files, Makefiles and workflows.
+
+## Engineering principles
+
+Every change follows these. When a review finds one broken, name the principle.
+
+- **Package by responsibility.** Each package in `internal/` owns one job
+  (`proxy`, `health`, `pool`). No `utils`, `common`, `helpers` or `models` packages.
+- **Single responsibility.** Short functions that do one thing. Names say *what*, comments say *why*.
+- **Small interfaces, defined where they are used.** Accept interfaces, return concrete types.
+- **No global state.** Pass dependencies (logger, config, clock) in through constructors,
+  so every part can be tested on its own.
+- **`context.Context` comes first** in any function that blocks or does I/O. Never store it in a struct.
+- **Errors are values.** Return them, wrap them with context (`fmt.Errorf("dial backend: %w", err)`),
+  and handle each one once: log it or return it, not both. No `panic` for expected failures.
+- **Every goroutine has an owner and a way to stop.** No goroutine outlives the function that started it.
+- **DRY with judgement.** Extract shared code on the third repeat (rule of three).
+  A little copying is better than the wrong abstraction.
+- **KISS and YAGNI.** Build what the current milestone needs, nothing more.
+- **Tests live next to the code** (`x_test.go`). Prefer testing the public API from `package x_test`.
